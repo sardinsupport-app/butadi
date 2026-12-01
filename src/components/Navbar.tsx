@@ -44,15 +44,29 @@ export function Navbar() {
   } = useButadi();
 
   const [lockedSchoolNpsn, setLockedSchoolNpsn] = useState<string | null>(null);
+  const [isLaunchingHost, setIsLaunchingHost] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setIsLaunchingHost(
+        window.location.hostname.toLowerCase().includes("launchingbutadi")
+      );
+    }
+  }, []);
 
   // Deteksi apakah URL saat ini berada di dalam portal sekolah spesifik (/sekolah/[npsn])
   const schoolMatch = pathname?.match(/^\/sekolah\/([^/]+)/);
   const urlSchoolNpsn = schoolMatch ? schoolMatch[1] : null;
+  const isLaunchingRoute =
+    pathname?.startsWith("/launching") || (isLaunchingHost && pathname === "/");
   const isDinasProtectedRoute =
-    pathname?.startsWith("/admin") || pathname?.startsWith("/kadis");
+    pathname?.startsWith("/admin") ||
+    pathname?.startsWith("/kadis") ||
+    isLaunchingRoute;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (isLaunchingRoute) return;
 
     const existingLocked = sessionStorage.getItem(ISOLATED_SCHOOL_SESSION_KEY);
 
@@ -80,6 +94,11 @@ export function Navbar() {
   const activeSchool = activeSchoolNpsn
     ? sekolahList.find((s) => s.npsn === activeSchoolNpsn)
     : null;
+
+  // Sembunyikan Navbar pada halaman seremonial /launching agar layar penuh sinematik
+  if (isLaunchingRoute) {
+    return null;
+  }
 
   // Menu khusus ketika berada di Portal Sekolah (Aplikasi Utama Dinas TIDAK ditampilkan & TIDAK dapat diakses)
   const schoolNavItems = activeSchoolNpsn

@@ -11,8 +11,15 @@ export function WelcomeScreen() {
   const pathname = usePathname();
   const { sekolahList, soundEnabled } = useButadi();
 
-  // Default langsung true agar tampil seketika setiap kali aplikasi di-refresh / dimuat
-  const [visible, setVisible] = useState<boolean>(true);
+  // Deteksi apakah sedang berada di halaman seremonial /launching atau domain launchingbutadi.vercel.app
+  const isLaunchingHost =
+    typeof window !== "undefined" &&
+    window.location.hostname.toLowerCase().includes("launchingbutadi") &&
+    pathname === "/";
+  const isLaunchingRoute = pathname?.startsWith("/launching") || isLaunchingHost;
+
+  // Default langsung true kecuali pada rute /launching agar tampil seketika setiap kali aplikasi di-refresh
+  const [visible, setVisible] = useState<boolean>(!isLaunchingRoute);
   const [exiting, setExiting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [soundPlayed, setSoundPlayed] = useState<boolean>(false);
@@ -57,14 +64,34 @@ export function WelcomeScreen() {
   );
 
   // Tampilkan otomatis setiap kali halaman di-refresh / dimuat pertama kali,
-  // serta saat berpindah masuk ke portal sekolah (/sekolah/[npsn])
+  // serta saat berpindah masuk ke portal sekolah (/sekolah/[npsn]).
+  // Namun nonaktifkan pada halaman /launching dan lewati sekali tepat setelah selesai video launching (?from=launching).
   useEffect(() => {
+    if (isLaunchingRoute) {
+      setVisible(false);
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("from") === "launching") {
+        lastPortalKeyRef.current = activeNpsn ? `school:${activeNpsn}` : "main";
+        setVisible(false);
+        params.delete("from");
+        const cleanedQuery = params.toString();
+        const cleanedUrl =
+          window.location.pathname + (cleanedQuery ? `?${cleanedQuery}` : "");
+        window.history.replaceState({}, "", cleanedUrl);
+        return;
+      }
+    }
+
     const currentPortalKey = activeNpsn ? `school:${activeNpsn}` : "main";
     if (lastPortalKeyRef.current !== currentPortalKey) {
       lastPortalKeyRef.current = currentPortalKey;
       triggerWelcome();
     }
-  }, [activeNpsn, triggerWelcome]);
+  }, [activeNpsn, isLaunchingRoute, triggerWelcome]);
 
   // Dengarkan event replay manual dari tombol "Welcome Intro" di Navbar
   useEffect(() => {
