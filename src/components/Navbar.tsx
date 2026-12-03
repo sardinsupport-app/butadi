@@ -9,12 +9,16 @@ import {
   ClipboardCheck,
   Home,
   Lock,
+  LogOut,
   Monitor,
   QrCode,
+  School,
   Sparkles,
+  UserPlus,
   X,
 } from "lucide-react";
 import { useButadi } from "@/context/ButadiContext";
+import { DINAS_AUTH_STORAGE_KEY } from "@/components/DinasAuthGate";
 
 export const ISOLATED_SCHOOL_SESSION_KEY = "butadi_isolated_school_npsn";
 
@@ -45,12 +49,25 @@ export function Navbar() {
 
   const [lockedSchoolNpsn, setLockedSchoolNpsn] = useState<string | null>(null);
   const [isLaunchingHost, setIsLaunchingHost] = useState<boolean>(false);
+  const [dinasUnlocked, setDinasUnlocked] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       setIsLaunchingHost(
         window.location.hostname.toLowerCase().includes("launchingbutadi")
       );
+      const syncAuth = () => {
+        setDinasUnlocked(
+          sessionStorage.getItem(DINAS_AUTH_STORAGE_KEY) === "authenticated"
+        );
+      };
+      syncAuth();
+      window.addEventListener("butadi:dinas-auth-changed", syncAuth);
+      window.addEventListener("butadi:lock-dinas", syncAuth);
+      return () => {
+        window.removeEventListener("butadi:dinas-auth-changed", syncAuth);
+        window.removeEventListener("butadi:lock-dinas", syncAuth);
+      };
     }
   }, []);
 
@@ -118,36 +135,66 @@ export function Navbar() {
       ]
     : [];
 
-  // Menu aplikasi utama Kantor Dinas (Hanya tampil jika bukan sesi portal sekolah)
-  const dinasNavItems = [
+  // Menu khusus ketika berada di Gerbang Sekolah (/sekolah) atau Pendaftaran Mandiri (/daftar-sekolah)
+  // Tanpa tautan ke Portal Induk Dinas agar pihak sekolah tidak dapat mengakses portal utama
+  const isSchoolGatewayOrRegister =
+    pathname === "/sekolah" || pathname?.startsWith("/daftar-sekolah");
+
+  const schoolGatewayNavItems = [
     {
-      href: "/",
-      label: "Menu Utama",
-      icon: Home,
+      href: "/daftar-sekolah",
+      label: "Daftar Sekolah Baru",
+      icon: UserPlus,
       exact: true,
     },
     {
-      href: "/tamu",
-      label: "Portal Tamu",
-      icon: QrCode,
-      exact: false,
-    },
-    {
-      href: "/kiosk",
-      label: "Portal Lobi Kiosk",
-      icon: Monitor,
-      exact: false,
-    },
-    {
-      href: "/skm",
-      label: "Portal SKM",
-      icon: ClipboardCheck,
-      exact: false,
+      href: "/sekolah",
+      label: "Gerbang Masuk Sekolah",
+      icon: School,
+      exact: true,
     },
   ];
 
-  const navItems = activeSchoolNpsn ? schoolNavItems : dinasNavItems;
-  const brandHref = activeSchoolNpsn ? `/sekolah/${activeSchoolNpsn}` : "/";
+  // Menu aplikasi utama Kantor Dinas (Hanya tampil jika Admin Dinas sudah login dan bukan sesi sekolah)
+  const dinasNavItems = dinasUnlocked
+    ? [
+        {
+          href: "/",
+          label: "Menu Utama",
+          icon: Home,
+          exact: true,
+        },
+        {
+          href: "/tamu",
+          label: "Portal Tamu",
+          icon: QrCode,
+          exact: false,
+        },
+        {
+          href: "/kiosk",
+          label: "Portal Lobi Kiosk",
+          icon: Monitor,
+          exact: false,
+        },
+        {
+          href: "/skm",
+          label: "Portal SKM",
+          icon: ClipboardCheck,
+          exact: false,
+        },
+      ]
+    : [];
+
+  const navItems = activeSchoolNpsn
+    ? schoolNavItems
+    : isSchoolGatewayOrRegister
+    ? schoolGatewayNavItems
+    : dinasNavItems;
+  const brandHref = activeSchoolNpsn
+    ? `/sekolah/${activeSchoolNpsn}`
+    : isSchoolGatewayOrRegister
+    ? pathname || "/daftar-sekolah"
+    : "/";
   const isSchoolAdminRoute = Boolean(
     activeSchoolNpsn && pathname?.endsWith("/admin")
   );
@@ -288,6 +335,21 @@ export function Navbar() {
                   </>
                 )}
               </button>
+              {dinasUnlocked &&
+                !activeSchoolNpsn &&
+                !isSchoolGatewayOrRegister && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.dispatchEvent(new Event("butadi:lock-dinas"))
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/40 text-xs font-bold text-rose-100 transition"
+                    title="Kunci Akses Portal Induk Dinas"
+                  >
+                    <LogOut className="w-3.5 h-3.5 text-rose-300" />
+                    <span>Kunci Portal</span>
+                  </button>
+                )}
             </div>
           </div>
         </div>

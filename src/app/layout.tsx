@@ -5,6 +5,7 @@ import { ButadiProvider } from "@/context/ButadiContext";
 import { Navbar } from "@/components/Navbar";
 import { AppFooter } from "@/components/AppFooter";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
+import { DinasAuthGate } from "@/components/DinasAuthGate";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -30,7 +31,9 @@ export default function RootLayout({
         <ButadiProvider>
           <WelcomeScreen />
           <Navbar />
-          <main className="flex-1">{children}</main>
+          <main className="flex-1">
+            <DinasAuthGate>{children}</DinasAuthGate>
+          </main>
           <AppFooter />
         </ButadiProvider>
       </body>
