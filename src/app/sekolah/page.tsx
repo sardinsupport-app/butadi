@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, Lock, QrCode, School, ShieldAlert } from "lucide-react";
+import { KeyRound, Lock, QrCode, School, ShieldAlert, UserPlus } from "lucide-react";
 import { useButadi } from "@/context/ButadiContext";
+import { Sekolah } from "@/types/butadi";
+import { SchoolPendingModal } from "@/components/SchoolPendingModal";
 import {
   ISOLATED_SCHOOL_SESSION_KEY,
   KendariLogo,
@@ -11,21 +14,27 @@ import {
 
 export default function AksesPortalSekolahGatewayPage() {
   const router = useRouter();
-  const { sekolahList } = useButadi();
+  const { sekolahList, refreshData } = useButadi();
 
   const [npsnInput, setNpsnInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingSchool, setPendingSchool] = useState<Sekolah | null>(null);
 
   const handleEnterSchool = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = npsnInput.trim();
     const found = sekolahList.find(
-      (s) => s.npsn.toLowerCase() === cleaned.toLowerCase() && s.aktif
+      (s) => s.npsn.toLowerCase() === cleaned.toLowerCase()
     );
     if (!found) {
       setErrorMsg(
         "Kode NPSN Sekolah tidak ditemukan atau belum terdaftar di sistem BUTADI."
       );
+      return;
+    }
+
+    if (!found.aktif) {
+      setPendingSchool(found);
       return;
     }
 
@@ -102,8 +111,39 @@ export default function AksesPortalSekolahGatewayPage() {
               sekolah tersebut.
             </span>
           </div>
+
+          <div className="pt-2 border-t border-slate-100 text-center">
+            <Link
+              href="/daftar-sekolah"
+              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1E40AF] hover:underline"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Sekolah belum terdaftar? Daftar Mandiri via NPSN</span>
+            </Link>
+          </div>
         </form>
       </div>
+
+      {pendingSchool && (
+        <SchoolPendingModal
+          sekolah={pendingSchool}
+          onRefresh={async () => {
+            await refreshData();
+            const updated = sekolahList.find((s) => s.id === pendingSchool.id);
+            if (updated?.aktif) {
+              if (typeof window !== "undefined") {
+                sessionStorage.setItem(
+                  ISOLATED_SCHOOL_SESSION_KEY,
+                  updated.npsn
+                );
+              }
+              setPendingSchool(null);
+              router.replace(`/sekolah/${updated.npsn}`);
+            }
+          }}
+          onClose={() => setPendingSchool(null)}
+        />
+      )}
     </div>
   );
 }

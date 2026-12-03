@@ -142,6 +142,9 @@ interface ButadiContextValue {
   saveSekolah: (
     sekolah: Omit<Sekolah, "id"> & { id?: string }
   ) => Promise<Sekolah>;
+  registerSekolahMandiri: (
+    sekolah: Omit<Sekolah, "id" | "aktif" | "status_kepsek">
+  ) => Promise<{ ok: boolean; message: string; sekolah?: Sekolah }>;
   deleteSekolah: (id: string) => Promise<void>;
   configureSupabase: (url: string, anonKey: string) => Promise<boolean>;
   seedInitialDataToSupabase: () => Promise<{ ok: boolean; message: string }>;
@@ -1338,6 +1341,117 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
     [isSupabaseConnected, persistLocal, broadcastSync]
   );
 
+  const registerSekolahMandiri = useCallback(
+    async (
+      sekolahInput: Omit<Sekolah, "id" | "aktif" | "status_kepsek">
+    ): Promise<{ ok: boolean; message: string; sekolah?: Sekolah }> => {
+      const cleanedNpsn = sekolahInput.npsn.trim();
+      const localDuplicate = sekolahList.find(
+        (s) => s.npsn.toLowerCase() === cleanedNpsn.toLowerCase()
+      );
+      if (localDuplicate) {
+        return {
+          ok: false,
+          message: `NPSN ${cleanedNpsn} sudah terdaftar atas nama ${localDuplicate.nama_sekolah}.`,
+          sekolah: localDuplicate,
+        };
+      }
+
+      const supabase = getSupabaseClient();
+      if (supabase && isSupabaseConnected) {
+        const { data: existingRemote } = await supabase
+          .from("sekolah")
+          .select("*")
+          .eq("npsn", cleanedNpsn)
+          .maybeSingle();
+
+        if (existingRemote) {
+          const existing = existingRemote as Sekolah;
+          return {
+            ok: false,
+            message: `NPSN ${cleanedNpsn} sudah terdaftar atas nama ${existing.nama_sekolah}.`,
+            sekolah: existing,
+          };
+        }
+      }
+
+      // Sekolah yang mendaftar mandiri berstatus aktif = false sampai diaktivasi oleh Admin Dinas
+      const newItem: Sekolah = {
+        id: generateUUID(),
+        npsn: cleanedNpsn,
+        nama_sekolah: sekolahInput.nama_sekolah.trim(),
+        jenjang: sekolahInput.jenjang,
+        kecamatan: sekolahInput.kecamatan.trim(),
+        alamat: sekolahInput.alamat.trim(),
+        kepala_sekolah: sekolahInput.kepala_sekolah.trim(),
+        nip_kepsek: sekolahInput.nip_kepsek?.trim() || "",
+        no_wa_sekolah: sekolahInput.no_wa_sekolah?.trim() || "",
+        passcode: sekolahInput.passcode.trim(),
+        status_kepsek: "Tersedia",
+        unit_layanan:
+          sekolahInput.unit_layanan && sekolahInput.unit_layanan.length > 0
+            ? sekolahInput.unit_layanan
+            : DEFAULT_UNIT_LAYANAN_SEKOLAH,
+        aktif: false,
+      };
+
+      if (supabase && isSupabaseConnected) {
+        const { data, error } = await supabase
+          .from("sekolah")
+          .insert([newItem])
+          .select("*")
+          .single();
+
+        if (error || !data) {
+          return {
+            ok: false,
+            message:
+              error?.message ||
+              "Gagal menyimpan pendaftaran sekolah ke server. Silakan coba lagi.",
+          };
+        }
+
+        const saved = data as Sekolah;
+        setSekolahList((prev) => {
+          const next = prev.some((s) => s.id === saved.id)
+            ? prev
+            : [...prev, saved];
+          persistLocal(undefined, undefined, undefined, next, undefined);
+          return next;
+        });
+        broadcastSync(
+          "Pendaftaran Sekolah Baru",
+          `${saved.nama_sekolah} (${saved.npsn}) menunggu aktivasi Admin Dinas`,
+          true
+        );
+        return {
+          ok: true,
+          message:
+            "Pendaftaran berhasil dikirim dan menunggu aktivasi Admin Dinas.",
+          sekolah: saved,
+        };
+      }
+
+      setSekolahList((prev) => {
+        const next = [...prev, newItem];
+        persistLocal(undefined, undefined, undefined, next, undefined);
+        return next;
+      });
+      broadcastSync(
+        "Pendaftaran Sekolah Baru",
+        `${newItem.nama_sekolah} (${newItem.npsn}) menunggu aktivasi Admin Dinas`,
+        true
+      );
+      return {
+        ok: true,
+        message:
+          "Pendaftaran berhasil disimpan dan menunggu aktivasi Admin Dinas.",
+        sekolah: newItem,
+      };
+    },
+    [sekolahList, isSupabaseConnected, persistLocal, broadcastSync]
+  );
+
   const deleteSekolah = useCallback(
     async (id: string) => {
       const supabase = getSupabaseClient();
@@ -1452,6 +1566,7 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         deleteMultipleKunjunganSekolah,
         findVisitorSekolahByNikNip,
         saveSekolah,
+        registerSekolahMandiri,
         deleteSekolah,
         configureSupabase,
         seedInitialDataToSupabase,

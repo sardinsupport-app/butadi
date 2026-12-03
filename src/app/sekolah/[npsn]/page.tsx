@@ -38,6 +38,7 @@ import {
   sendFonnteWhatsApp,
 } from "@/lib/whatsapp";
 import { KendariLogo } from "@/components/Navbar";
+import { SchoolPendingModal } from "@/components/SchoolPendingModal";
 
 function PortalTamuSekolahContent() {
   const params = useParams<{ npsn: string }>();
@@ -195,6 +196,10 @@ function PortalTamuSekolahContent() {
         </div>
       </div>
     );
+  }
+
+  if (!sekolah.aktif) {
+    return <SchoolPendingModal sekolah={sekolah} />;
   }
 
   const schoolVisits = kunjunganSekolahList.filter(

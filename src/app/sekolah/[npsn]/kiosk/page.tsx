@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useButadi } from "@/context/ButadiContext";
 import { KendariLogo } from "@/components/Navbar";
+import { SchoolPendingModal } from "@/components/SchoolPendingModal";
 
 export default function PortalKioskSekolahPage() {
   const params = useParams<{ npsn: string }>();
@@ -70,6 +71,10 @@ export default function PortalKioskSekolahPage() {
         </div>
       </div>
     );
+  }
+
+  if (!sekolah.aktif) {
+    return <SchoolPendingModal sekolah={sekolah} />;
   }
 
   const qrTargetUrl = `${originUrl}/sekolah/${sekolah.npsn}`;

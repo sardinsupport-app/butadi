@@ -47,6 +47,7 @@ import {
 import { playNotificationBell } from "@/lib/sound";
 import { PasscodeGate } from "@/components/PasscodeGate";
 import { KendariLogo } from "@/components/Navbar";
+import { SchoolPendingModal } from "@/components/SchoolPendingModal";
 
 function AdminSekolahDashboard({
   sekolah,
@@ -1216,6 +1217,10 @@ export default function PortalAdminSekolahPage() {
         </div>
       </div>
     );
+  }
+
+  if (!sekolah.aktif) {
+    return <SchoolPendingModal sekolah={sekolah} />;
   }
 
   return (
