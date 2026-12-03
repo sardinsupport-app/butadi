@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { usePathname } from "next/navigation";
 import {
   Bidang,
   KategoriTamu,
@@ -158,6 +159,70 @@ const LS_SKM = "butadi_data_skm_v2";
 const LS_SEKOLAH = "butadi_data_sekolah_v2";
 const LS_KUNJUNGAN_SEKOLAH = "butadi_data_kunjungan_sekolah_v2";
 
+const SELFIE_BUCKET = "butadi-foto";
+const LOCAL_CACHE_MAX_ROWS = 200;
+
+async function fetchAllRows<T>(
+  queryBuilder: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: unknown[] | null; error: unknown }>
+): Promise<{ data: T[]; error: unknown }> {
+  const PAGE_SIZE = 1000;
+  const MAX_ROWS = 50000;
+  const allRows: T[] = [];
+  let offset = 0;
+
+  while (offset < MAX_ROWS) {
+    const { data, error } = await queryBuilder(offset, offset + PAGE_SIZE - 1);
+    if (error) {
+      return { data: allRows, error };
+    }
+    const batch = (data || []) as T[];
+    allRows.push(...batch);
+    if (batch.length < PAGE_SIZE) {
+      break;
+    }
+    offset += PAGE_SIZE;
+  }
+
+  return { data: allRows, error: null };
+}
+
+async function uploadSelfieToStorageIfReady(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  fotoUrl: string | null,
+  folder: "dinas" | "sekolah",
+  filePrefix: string
+): Promise<string | null> {
+  if (!fotoUrl || !supabase || !fotoUrl.startsWith("data:image/")) {
+    return fotoUrl;
+  }
+  try {
+    const res = await fetch(fotoUrl);
+    const blob = await res.blob();
+    const ext = blob.type.includes("png") ? "png" : "jpg";
+    const filePath = `${folder}/${filePrefix}-${Date.now()}.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from(SELFIE_BUCKET)
+      .upload(filePath, blob, {
+        contentType: blob.type || "image/jpeg",
+        upsert: true,
+      });
+
+    if (uploadError) {
+      return fotoUrl;
+    }
+
+    const { data: publicData } = supabase.storage
+      .from(SELFIE_BUCKET)
+      .getPublicUrl(filePath);
+    return publicData?.publicUrl || fotoUrl;
+  } catch {
+    return fotoUrl;
+  }
+}
+
 function generateUUID(): string {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -170,6 +235,12 @@ function generateUUID(): string {
 }
 
 export function ButadiProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const schoolRouteMatch = pathname?.match(/^\/sekolah\/([^/]+)/);
+  const scopedSchoolNpsn = schoolRouteMatch ? schoolRouteMatch[1] : null;
+  const scopedSchoolNpsnRef = useRef<string | null>(scopedSchoolNpsn);
+  scopedSchoolNpsnRef.current = scopedSchoolNpsn;
+
   const [bidangList, setBidangList] = useState<Bidang[]>(INITIAL_BIDANG_SEED);
   const [kunjunganList, setKunjunganList] = useState<Kunjungan[]>([]);
   const [skmList, setSkmList] = useState<SkmResponse[]>([]);
@@ -236,12 +307,43 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       kSek?: KunjunganSekolah[]
     ) => {
       if (typeof window === "undefined") return;
-      if (b) localStorage.setItem(LS_BIDANG, JSON.stringify(b));
-      if (k) localStorage.setItem(LS_KUNJUNGAN, JSON.stringify(k));
-      if (s) localStorage.setItem(LS_SKM, JSON.stringify(s));
-      if (sek) localStorage.setItem(LS_SEKOLAH, JSON.stringify(sek));
-      if (kSek)
-        localStorage.setItem(LS_KUNJUNGAN_SEKOLAH, JSON.stringify(kSek));
+      try {
+        if (b) localStorage.setItem(LS_BIDANG, JSON.stringify(b));
+        if (k) {
+          const compactK = k.slice(0, LOCAL_CACHE_MAX_ROWS).map((item) => ({
+            ...item,
+            foto_url:
+              item.foto_url && item.foto_url.startsWith("data:")
+                ? null
+                : item.foto_url,
+          }));
+          localStorage.setItem(LS_KUNJUNGAN, JSON.stringify(compactK));
+        }
+        if (s) {
+          localStorage.setItem(
+            LS_SKM,
+            JSON.stringify(s.slice(0, LOCAL_CACHE_MAX_ROWS))
+          );
+        }
+        if (sek) localStorage.setItem(LS_SEKOLAH, JSON.stringify(sek));
+        if (kSek) {
+          const compactKSek = kSek
+            .slice(0, LOCAL_CACHE_MAX_ROWS)
+            .map((item) => ({
+              ...item,
+              foto_url:
+                item.foto_url && item.foto_url.startsWith("data:")
+                  ? null
+                  : item.foto_url,
+            }));
+          localStorage.setItem(
+            LS_KUNJUNGAN_SEKOLAH,
+            JSON.stringify(compactKSek)
+          );
+        }
+      } catch {
+        // Abaikan jika kuota localStorage browser penuh
+      }
     },
     []
   );
@@ -299,6 +401,48 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
+      const targetNpsn = scopedSchoolNpsnRef.current;
+
+      // Mode Terisolasi Per Sekolah (/sekolah/[npsn]):
+      // Hanya memuat data sekolah bersangkutan & riwayat kunjungan milik sekolah tersebut (ringan & privat)
+      if (targetNpsn) {
+        const { data: schoolRow, error: schoolErr } = await supabase
+          .from("sekolah")
+          .select("*")
+          .eq("npsn", targetNpsn)
+          .maybeSingle();
+
+        if (!schoolErr && schoolRow) {
+          const activeSchool = schoolRow as Sekolah;
+          const resScopedKunjungan = await fetchAllRows<KunjunganSekolah>(
+            (from, to) =>
+              supabase
+                .from("kunjungan_sekolah")
+                .select("*")
+                .eq("sekolah_id", activeSchool.id)
+                .order("waktu_masuk", { ascending: false })
+                .range(from, to)
+          );
+
+          const finalScopedVisits = !resScopedKunjungan.error
+            ? resScopedKunjungan.data
+            : [];
+
+          setSekolahList((prev) => {
+            const exists = prev.some((s) => s.id === activeSchool.id);
+            return exists
+              ? prev.map((s) => (s.id === activeSchool.id ? activeSchool : s))
+              : [...prev, activeSchool];
+          });
+          setKunjunganSekolahList(finalScopedVisits);
+          persistLocal(undefined, undefined, undefined, [activeSchool], finalScopedVisits);
+          setIsSupabaseConnected(true);
+          setSupabaseError(null);
+          return;
+        }
+      }
+
+      // Mode Portal Induk Dinas: Muat semua tabel dengan pagination (tanpa batas 1.000 baris)
       const [
         resBidang,
         resKunjungan,
@@ -306,33 +450,48 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         resSekolah,
         resKunjunganSekolah,
       ] = await Promise.all([
-        supabase
-          .from("bidang")
-          .select("*")
-          .order("nama_bidang", { ascending: true }),
-        supabase
-          .from("kunjungan")
-          .select("*")
-          .order("waktu_masuk", { ascending: false }),
-        supabase
-          .from("skm_responses")
-          .select("*")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("sekolah")
-          .select("*")
-          .order("nama_sekolah", { ascending: true }),
-        supabase
-          .from("kunjungan_sekolah")
-          .select("*")
-          .order("waktu_masuk", { ascending: false }),
+        fetchAllRows<Bidang>((from, to) =>
+          supabase
+            .from("bidang")
+            .select("*")
+            .order("nama_bidang", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<Kunjungan>((from, to) =>
+          supabase
+            .from("kunjungan")
+            .select("*")
+            .order("waktu_masuk", { ascending: false })
+            .range(from, to)
+        ),
+        fetchAllRows<SkmResponse>((from, to) =>
+          supabase
+            .from("skm_responses")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .range(from, to)
+        ),
+        fetchAllRows<Sekolah>((from, to) =>
+          supabase
+            .from("sekolah")
+            .select("*")
+            .order("nama_sekolah", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<KunjunganSekolah>((from, to) =>
+          supabase
+            .from("kunjungan_sekolah")
+            .select("*")
+            .order("waktu_masuk", { ascending: false })
+            .range(from, to)
+        ),
       ]);
 
       if (resBidang.error) throw resBidang.error;
       if (resKunjungan.error) throw resKunjungan.error;
       if (resSkm.error) throw resSkm.error;
 
-      let finalBidang = (resBidang.data || []) as Bidang[];
+      let finalBidang = resBidang.data;
       if (finalBidang.length === 0) {
         const { data: seededB } = await supabase
           .from("bidang")
@@ -345,10 +504,10 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const finalKunjungan = (resKunjungan.data || []) as Kunjungan[];
-      const finalSkm = (resSkm.data || []) as SkmResponse[];
+      const finalKunjungan = resKunjungan.data;
+      const finalSkm = resSkm.data;
 
-      let finalSekolah = (resSekolah.data || []) as Sekolah[];
+      let finalSekolah = resSekolah.data;
       if (!resSekolah.error && finalSekolah.length === 0) {
         const { data: seededSek } = await supabase
           .from("sekolah")
@@ -364,7 +523,7 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       }
 
       const finalKunjunganSekolah = !resKunjunganSekolah.error
-        ? ((resKunjunganSekolah.data || []) as KunjunganSekolah[])
+        ? resKunjunganSekolah.data
         : [];
 
       setBidangList(finalBidang);
@@ -520,6 +679,17 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       const randomSuffix = Math.floor(10 + Math.random() * 90);
       const kode_tiket = `BTD-KDI-${padded}${randomSuffix}`;
 
+      const supabase = getSupabaseClient();
+      const uploadedFotoUrl =
+        supabase && isSupabaseConnected
+          ? await uploadSelfieToStorageIfReady(
+              supabase,
+              input.foto_url,
+              "dinas",
+              kode_tiket
+            )
+          : input.foto_url;
+
       const newEntry: Kunjungan = {
         id: generateUUID(),
         kode_tiket,
@@ -533,12 +703,11 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         no_wa: input.no_wa.trim(),
         bidang_id: input.bidang_id,
         keperluan: input.keperluan.trim(),
-        foto_url: input.foto_url,
+        foto_url: uploadedFotoUrl,
         status: "Menunggu",
         catatan_disposisi_kadis: null,
       };
 
-      const supabase = getSupabaseClient();
       if (supabase && isSupabaseConnected) {
         const { data, error } = await supabase
           .from("kunjungan")
@@ -982,6 +1151,17 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       const randomSuffix = Math.floor(10 + Math.random() * 90);
       const kode_tiket = `BTD-${input.npsn}-${padded}${randomSuffix}`;
 
+      const supabase = getSupabaseClient();
+      const uploadedFotoUrl =
+        supabase && isSupabaseConnected
+          ? await uploadSelfieToStorageIfReady(
+              supabase,
+              input.foto_url,
+              "sekolah",
+              kode_tiket
+            )
+          : input.foto_url;
+
       const newEntry: KunjunganSekolah = {
         id: generateUUID(),
         sekolah_id: input.sekolah_id,
@@ -996,14 +1176,13 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         no_wa: input.no_wa.trim(),
         tujuan_unit: input.tujuan_unit,
         keperluan: input.keperluan.trim(),
-        foto_url: input.foto_url,
+        foto_url: uploadedFotoUrl,
         status: "Menunggu",
         catatan_sekolah: null,
         nilai_kepuasan: null,
         saran_masukan: null,
       };
 
-      const supabase = getSupabaseClient();
       if (supabase && isSupabaseConnected) {
         const { data, error } = await supabase
           .from("kunjungan_sekolah")

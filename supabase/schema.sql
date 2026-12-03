@@ -223,3 +223,19 @@ VALUES
   ('44444444-4444-4444-8444-444444444407', '40402584', 'SD Negeri 84 Kendari', 'SD', 'Kambu', 'Jl. Martandu, Kambu, Kota Kendari', 'H. Abdul Rahim, S.Pd., M.M.', '19730918 199803 1 006', '08114002084', 'sdn84kdi', 'Tersedia'),
   ('44444444-4444-4444-8444-444444444408', '40402701', 'TK Negeri Pembina Kota Kendari', 'TK/PAUD', 'Kadia', 'Jl. Balaikota III, Pondambea, Kec. Kadia, Kota Kendari', 'Hj. Nurhayati, S.Pd.AUD.', '19761205 200212 2 003', '08114003001', 'tknpembina', 'Tersedia')
 ON CONFLICT (npsn) DO NOTHING;
+
+
+-- ============================================================================
+-- 7. BUCKET SUPABASE STORAGE UNTUK FOTO SELFIE TAMU (OPSIONAL, SKALA RIBUAN DATA)
+-- ============================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('butadi-foto', 'butadi-foto', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public Read butadi-foto" ON storage.objects;
+CREATE POLICY "Public Read butadi-foto" ON storage.objects
+  FOR SELECT USING (bucket_id = 'butadi-foto');
+
+DROP POLICY IF EXISTS "Public Insert butadi-foto" ON storage.objects;
+CREATE POLICY "Public Insert butadi-foto" ON storage.objects
+  FOR INSERT WITH CHECK (bucket_id = 'butadi-foto');
