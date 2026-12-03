@@ -141,3 +141,24 @@ export interface KunjunganSekolah {
   created_at?: string;
 }
 
+
+
+export type StatusMasukanSekolah = "Baru" | "Ditindaklanjuti";
+
+export type PeranPengirimMasukan =
+  | "Orang Tua / Wali"
+  | "Tamu Umum"
+  | "Alumni / Masyarakat"
+  | "Pengawas / Instansi";
+
+export interface MasukanSekolah {
+  id: string;
+  sekolah_id: string;
+  nama_pengirim: string;
+  peran_pengirim: PeranPengirimMasukan | string;
+  jenis_pelayanan: string;
+  rating: number;
+  kritik_saran: string;
+  status_tindak_lanjut: StatusMasukanSekolah;
+  created_at: string;
+}

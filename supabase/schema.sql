@@ -239,3 +239,38 @@ CREATE POLICY "Public Read butadi-foto" ON storage.objects
 DROP POLICY IF EXISTS "Public Insert butadi-foto" ON storage.objects;
 CREATE POLICY "Public Insert butadi-foto" ON storage.objects
   FOR INSERT WITH CHECK (bucket_id = 'butadi-foto');
+
+
+-- ============================================================================
+-- 8. TABEL KRITIK, SARAN & RATING PELAYANAN SEKOLAH
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.masukan_sekolah (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sekolah_id UUID NOT NULL REFERENCES public.sekolah(id) ON DELETE CASCADE,
+  nama_pengirim VARCHAR(120) NOT NULL DEFAULT 'Anonim',
+  peran_pengirim VARCHAR(60) NOT NULL DEFAULT 'Orang Tua / Wali',
+  jenis_pelayanan VARCHAR(120) NOT NULL,
+  rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  kritik_saran TEXT NOT NULL,
+  status_tindak_lanjut VARCHAR(30) NOT NULL DEFAULT 'Baru'
+    CHECK (status_tindak_lanjut IN ('Baru', 'Ditindaklanjuti')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_masukan_sekolah_sekolah_id ON public.masukan_sekolah(sekolah_id);
+CREATE INDEX IF NOT EXISTS idx_masukan_sekolah_created_at ON public.masukan_sekolah(created_at);
+
+ALTER TABLE public.masukan_sekolah ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public all on masukan_sekolah" ON public.masukan_sekolah;
+CREATE POLICY "Allow public all on masukan_sekolah" ON public.masukan_sekolah FOR ALL USING (true) WITH CHECK (true);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND tablename = 'masukan_sekolah'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.masukan_sekolah;
+  END IF;
+END $$;

@@ -17,6 +17,7 @@ import {
   Clock,
   GraduationCap,
   MapPin,
+  MessageSquarePlus,
   MessageSquareShare,
   Monitor,
   QrCode,
@@ -31,7 +32,7 @@ import {
   VideoOff,
 } from "lucide-react";
 import { useButadi } from "@/context/ButadiContext";
-import { KategoriTamuSekolah } from "@/types/butadi";
+import { KategoriTamuSekolah, PeranPengirimMasukan } from "@/types/butadi";
 import {
   buildTicketSekolahWaMessage,
   getDirectWaUrl,
@@ -51,12 +52,13 @@ function PortalTamuSekolahContent() {
     createKunjunganSekolah,
     findVisitorSekolahByNikNip,
     updateStatusKunjunganSekolah,
+    createMasukanSekolah,
   } = useButadi();
 
   const sekolah = sekolahList.find((s) => s.npsn === npsn);
 
   const initialTiketParam = searchParams.get("tiket") || "";
-  const [activeTab, setActiveTab] = useState<"form" | "tiket">(
+  const [activeTab, setActiveTab] = useState<"form" | "tiket" | "masukan">(
     initialTiketParam ? "tiket" : "form"
   );
 
@@ -88,6 +90,19 @@ function PortalTamuSekolahContent() {
   const [ratingVal, setRatingVal] = useState<number>(4);
   const [saranSekolah, setSaranSekolah] = useState<string>("");
   const [ratingSaved, setRatingSaved] = useState<boolean>(false);
+
+  // Kritik, Saran & Rating Pelayanan Sekolah states
+  const [masukanAnonim, setMasukanAnonim] = useState<boolean>(false);
+  const [masukanNama, setMasukanNama] = useState<string>("");
+  const [masukanPeran, setMasukanPeran] =
+    useState<PeranPengirimMasukan>("Orang Tua / Wali");
+  const [masukanJenisPelayanan, setMasukanJenisPelayanan] = useState<string>(
+    "Pelayanan Tata Usaha & Administrasi"
+  );
+  const [masukanRating, setMasukanRating] = useState<number>(5);
+  const [masukanTeks, setMasukanTeks] = useState<string>("");
+  const [submittingMasukan, setSubmittingMasukan] = useState<boolean>(false);
+  const [masukanSubmitted, setMasukanSubmitted] = useState<boolean>(false);
 
   useEffect(() => {
     if (sekolah?.unit_layanan?.length && !tujuanUnit) {
@@ -322,7 +337,7 @@ function PortalTamuSekolahContent() {
         </div>
 
         {/* Switch Tabs */}
-        <div className="flex items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             onClick={() => setActiveTab("form")}
@@ -347,10 +362,289 @@ function PortalTamuSekolahContent() {
             <Ticket className="w-4 h-4" />
             <span>E-Ticket &amp; Status Kunjungan</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("masukan");
+              setMasukanSubmitted(false);
+            }}
+            className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition flex items-center gap-2 ${
+              activeTab === "masukan"
+                ? "bg-[#F59E0B] text-[#0F2C59] shadow"
+                : "bg-white/10 text-white hover:bg-white/20"
+            }`}
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            <span>Kritik, Saran &amp; Rating</span>
+          </button>
         </div>
       </div>
 
-      {activeTab === "form" ? (
+      {activeTab === "masukan" ? (
+        <div className="bg-white rounded-3xl shadow-md border border-slate-200 p-6 sm:p-8 space-y-6">
+          <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#0F2C59] flex items-center gap-2">
+                <MessageSquarePlus className="w-5 h-5 text-[#F59E0B]" />
+                <span>
+                  Kritik, Saran &amp; Penilaian Pelayanan {sekolah.nama_sekolah}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Sampaikan penilaian, kritik membangun, dan saran Anda demi
+                peningkatan mutu layanan pendidikan di {sekolah.nama_sekolah}.
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-200 self-start sm:self-center">
+              Terbuka &amp; Terjamin Kerahasiaannya
+            </span>
+          </div>
+
+          {masukanSubmitted ? (
+            <div className="py-8 px-4 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-9 h-9" />
+              </div>
+              <h3 className="text-xl font-extrabold text-[#0F2C59]">
+                Terima Kasih Atas Masukan Anda!
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+                Kritik, saran, serta penilaian bintang{" "}
+                <strong>({masukanRating} / 5)</strong> untuk{" "}
+                <strong>{masukanJenisPelayanan}</strong> telah diterima oleh{" "}
+                <strong>{sekolah.nama_sekolah}</strong>.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMasukanSubmitted(false);
+                    setMasukanTeks("");
+                    setMasukanRating(5);
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#1E40AF] text-white text-xs font-extrabold shadow transition"
+                >
+                  Kirim Masukan Lainnya
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("form")}
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold transition"
+                >
+                  Kembali ke Check-In Tamu
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!masukanTeks.trim()) return;
+                setSubmittingMasukan(true);
+                try {
+                  await createMasukanSekolah({
+                    sekolah_id: sekolah.id,
+                    nama_pengirim: masukanAnonim
+                      ? "Anonim"
+                      : masukanNama.trim() || "Anonim",
+                    peran_pengirim: masukanPeran,
+                    jenis_pelayanan: masukanJenisPelayanan,
+                    rating: masukanRating,
+                    kritik_saran: masukanTeks,
+                  });
+                  setMasukanSubmitted(true);
+                } finally {
+                  setSubmittingMasukan(false);
+                }
+              }}
+              className="space-y-6"
+            >
+              {/* 1. Identitas Pengirim (Opsional / Anonim) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Peran / Status Pengirim
+                  </label>
+                  <select
+                    value={masukanPeran}
+                    onChange={(e) =>
+                      setMasukanPeran(e.target.value as PeranPengirimMasukan)
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-[#1E40AF] outline-none"
+                  >
+                    <option value="Orang Tua / Wali">
+                      Orang Tua / Wali Murid
+                    </option>
+                    <option value="Tamu Umum">Tamu Umum</option>
+                    <option value="Alumni / Masyarakat">
+                      Alumni / Masyarakat
+                    </option>
+                    <option value="Pengawas / Instansi">
+                      Pengawas / Instansi
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700">
+                      Nama Pengirim (Opsional)
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1E40AF] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={masukanAnonim}
+                        onChange={(e) => setMasukanAnonim(e.target.checked)}
+                        className="rounded border-slate-300 text-[#0F2C59]"
+                      />
+                      <span>Kirim sebagai Anonim</span>
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    disabled={masukanAnonim}
+                    value={masukanAnonim ? "Anonim (Identitas Disembunyikan)" : masukanNama}
+                    onChange={(e) => setMasukanNama(e.target.value)}
+                    placeholder="Boleh dikosongkan jika ingin anonim"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm disabled:bg-slate-100 disabled:text-slate-500 focus:ring-2 focus:ring-[#1E40AF] outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* 2. Template Jenis Pelayanan Sekolah */}
+              <div className="space-y-2.5">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0F2C59]">
+                  1. Pilih Jenis Pelayanan yang Dinilai *
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {Array.from(
+                    new Set([
+                      "Pelayanan Kepala Sekolah",
+                      "Pelayanan Tata Usaha & Administrasi",
+                      "Pelayanan Piket, Resepsionis & Keamanan",
+                      "Pelayanan Guru BK / Wali Kelas",
+                      "Layanan PPDB / Mutasi / Legalisir",
+                      "Kebersihan, Fasilitas & Lingkungan Sekolah",
+                      ...(sekolah.unit_layanan || []),
+                    ])
+                  ).map((layanan) => {
+                    const selected = masukanJenisPelayanan === layanan;
+                    return (
+                      <button
+                        key={layanan}
+                        type="button"
+                        onClick={() => setMasukanJenisPelayanan(layanan)}
+                        className={`px-3.5 py-2.5 rounded-xl border-2 text-left text-xs font-bold transition flex items-center justify-between gap-2 ${
+                          selected
+                            ? "border-[#0F2C59] bg-blue-50 text-[#0F2C59] shadow-sm"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                        }`}
+                      >
+                        <span className="leading-snug">{layanan}</span>
+                        {selected && (
+                          <CheckCircle2 className="w-4 h-4 text-[#1E40AF] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Rating Pelayanan Sekolah (1-5 Bintang) */}
+              <div className="space-y-2.5">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0F2C59]">
+                  2. Berikan Rating Pelayanan *
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {[
+                    { val: 1, label: "Sangat Kurang" },
+                    { val: 2, label: "Kurang Puas" },
+                    { val: 3, label: "Cukup Baik" },
+                    { val: 4, label: "Baik / Puas" },
+                    { val: 5, label: "Sangat Prima" },
+                  ].map((item) => {
+                    const active = masukanRating === item.val;
+                    return (
+                      <button
+                        key={item.val}
+                        type="button"
+                        onClick={() => setMasukanRating(item.val)}
+                        className={`p-3 rounded-2xl border-2 text-left transition ${
+                          active
+                            ? "border-[#F59E0B] bg-amber-50 text-[#0F2C59] shadow-sm"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                        }`}
+                      >
+                        <div className="flex items-center gap-0.5 mb-1">
+                          {Array.from({ length: item.val }).map((_, i) => (
+                            <Star
+                              key={i}
+                              className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]"
+                            />
+                          ))}
+                        </div>
+                        <p className="text-xs font-extrabold">{item.label}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4. Template Cepat + Kolom Isian Kritik / Saran Tambahan */}
+              <div className="space-y-2.5">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0F2C59]">
+                  3. Kritik &amp; Saran Tambahan *
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Pelayanan ramah, cepat, dan sangat membantu.",
+                    "Mohon ruang tunggu tamu dibuat lebih nyaman.",
+                    "Informasi alur administrasi perlu diperjelas di papan lobi.",
+                    "Petugas piket sangat sigap mengarahkan tamu.",
+                    "Lingkungan sekolah bersih, rapi, dan tertib.",
+                    "Mohon percepatan respon pada layanan tata usaha.",
+                  ].map((tpl) => (
+                    <button
+                      key={tpl}
+                      type="button"
+                      onClick={() =>
+                        setMasukanTeks((prev) =>
+                          prev.trim() ? `${prev.trim()} ${tpl}` : tpl
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#1E40AF] border border-slate-200 text-[11px] font-semibold text-slate-700 transition"
+                    >
+                      + {tpl}
+                    </button>
+                  ))}
+                </div>
+
+                <textarea
+                  required
+                  rows={4}
+                  value={masukanTeks}
+                  onChange={(e) => setMasukanTeks(e.target.value)}
+                  placeholder="Tuliskan kritik membangun, saran perbaikan, atau apresiasi Anda untuk pelayanan sekolah di sini..."
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-300 text-sm focus:ring-2 focus:ring-[#1E40AF] outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingMasukan || !masukanTeks.trim()}
+                className="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-[#0F2C59] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 transition"
+              >
+                <Send className="w-4 h-4 text-[#F59E0B]" />
+                <span>
+                  {submittingMasukan
+                    ? "Mengirim Masukan..."
+                    : "Kirim Kritik, Saran & Rating"}
+                </span>
+              </button>
+            </form>
+          )}
+        </div>
+      ) : activeTab === "form" ? (
         <form
           onSubmit={handleSubmit}
           className="bg-white rounded-3xl shadow-md border border-slate-200 p-6 sm:p-8 space-y-6"

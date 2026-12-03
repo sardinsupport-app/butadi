@@ -14,6 +14,7 @@ import {
   GraduationCap,
   KeyRound,
   Lock,
+  MessageSquarePlus,
   MessageSquareShare,
   Monitor,
   Play,
@@ -58,13 +59,20 @@ function AdminSekolahDashboard({
 }) {
   const {
     kunjunganSekolahList,
+    masukanSekolahList,
     updateStatusKunjunganSekolah,
     deleteKunjunganSekolah,
     deleteMultipleKunjunganSekolah,
+    updateStatusMasukanSekolah,
+    deleteMasukanSekolah,
     saveSekolah,
   } = useButadi();
 
-  const [activeTab, setActiveTab] = useState<"queue" | "settings">("queue");
+  const [activeTab, setActiveTab] = useState<"queue" | "masukan" | "settings">(
+    "queue"
+  );
+  const [filterJenisMasukan, setFilterJenisMasukan] = useState<string>("ALL");
+  const [filterRatingMasukan, setFilterRatingMasukan] = useState<string>("ALL");
   const [selectedStatusFilter, setSelectedStatusFilter] =
     useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -96,10 +104,33 @@ function AdminSekolahDashboard({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
 
-  // Hanya data kunjungan milik sekolah ini sendiri
+  // Hanya data kunjungan & masukan milik sekolah ini sendiri
   const mySchoolVisits = kunjunganSekolahList.filter(
     (k) => k.sekolah_id === sekolah.id
   );
+  const mySchoolMasukan = masukanSekolahList.filter(
+    (m) => m.sekolah_id === sekolah.id
+  );
+  const newMasukanCount = mySchoolMasukan.filter(
+    (m) => m.status_tindak_lanjut === "Baru"
+  ).length;
+  const avgMasukanRating =
+    mySchoolMasukan.length > 0
+      ? (
+          mySchoolMasukan.reduce((acc, m) => acc + m.rating, 0) /
+          mySchoolMasukan.length
+        ).toFixed(2)
+      : "-";
+  const filteredMasukan = mySchoolMasukan.filter((m) => {
+    if (filterJenisMasukan !== "ALL" && m.jenis_pelayanan !== filterJenisMasukan)
+      return false;
+    if (
+      filterRatingMasukan !== "ALL" &&
+      String(m.rating) !== filterRatingMasukan
+    )
+      return false;
+    return true;
+  });
 
   const filteredVisits = mySchoolVisits.filter((k) => {
     if (selectedStatusFilter !== "ALL" && k.status !== selectedStatusFilter)
@@ -289,6 +320,23 @@ function AdminSekolahDashboard({
               <span>
                 Kelola Buku Tamu Sekolah ({mySchoolVisits.length})
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("masukan")}
+              className={`px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 ${
+                activeTab === "masukan"
+                  ? "bg-[#F59E0B] text-[#0F2C59] shadow"
+                  : "bg-white/10 text-white hover:bg-white/20"
+              }`}
+            >
+              <MessageSquarePlus className="w-4 h-4" />
+              <span>Kritik, Saran &amp; Rating ({mySchoolMasukan.length})</span>
+              {newMasukanCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                  {newMasukanCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -806,6 +854,159 @@ function AdminSekolahDashboard({
                 })
               )}
             </div>
+          </div>
+        </div>
+      ) : activeTab === "masukan" ? (
+        /* TAB KRITIK, SARAN & RATING PELAYANAN SEKOLAH */
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+              <p className="text-[11px] font-bold uppercase text-slate-400">
+                Total Kritik &amp; Saran
+              </p>
+              <p className="text-2xl font-extrabold text-[#0F2C59] mt-0.5">
+                {mySchoolMasukan.length} Masukan
+              </p>
+            </div>
+            <div className="bg-amber-50 p-4 rounded-2xl border border-amber-200 shadow-sm">
+              <p className="text-[11px] font-bold uppercase text-amber-700">
+                Rata-Rata Rating Layanan
+              </p>
+              <p className="text-2xl font-extrabold text-amber-900 mt-0.5 flex items-center gap-1.5">
+                <Star className="w-5 h-5 fill-[#F59E0B] text-[#F59E0B]" />
+                <span>{avgMasukanRating} / 5.00</span>
+              </p>
+            </div>
+            <div className="bg-rose-50 p-4 rounded-2xl border border-rose-200 shadow-sm">
+              <p className="text-[11px] font-bold uppercase text-rose-700">
+                Belum Ditindaklanjuti
+              </p>
+              <p className="text-2xl font-extrabold text-rose-800 mt-0.5">
+                {newMasukanCount} Masukan
+              </p>
+            </div>
+          </div>
+
+          {/* Filter Masukan */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select
+              value={filterJenisMasukan}
+              onChange={(e) => setFilterJenisMasukan(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none"
+            >
+              <option value="ALL">Semua Jenis Pelayanan</option>
+              {Array.from(
+                new Set(mySchoolMasukan.map((m) => m.jenis_pelayanan))
+              ).map((jp) => (
+                <option key={jp} value={jp}>
+                  {jp}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterRatingMasukan}
+              onChange={(e) => setFilterRatingMasukan(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none"
+            >
+              <option value="ALL">Semua Rating Bintang</option>
+              <option value="5">5 Bintang (Sangat Prima)</option>
+              <option value="4">4 Bintang (Baik / Puas)</option>
+              <option value="3">3 Bintang (Cukup Baik)</option>
+              <option value="2">2 Bintang (Kurang Puas)</option>
+              <option value="1">1 Bintang (Sangat Kurang)</option>
+            </select>
+          </div>
+
+          {/* Daftar Kritik & Saran */}
+          <div className="space-y-3">
+            {filteredMasukan.length === 0 ? (
+              <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-400 border border-slate-200">
+                Belum ada kritik, saran, atau rating pelayanan yang masuk untuk
+                sekolah ini.
+              </div>
+            ) : (
+              filteredMasukan.map((m) => (
+                <div
+                  key={m.id}
+                  className={`bg-white rounded-2xl p-5 shadow-sm border flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
+                    m.status_tindak_lanjut === "Baru"
+                      ? "border-amber-300"
+                      : "border-slate-200"
+                  }`}
+                >
+                  <div className="space-y-2 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-[#1E40AF] text-[10px] font-extrabold">
+                        {m.jenis_pelayanan}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold">
+                        {Array.from({ length: m.rating }).map((_, idx) => (
+                          <Star
+                            key={idx}
+                            className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]"
+                          />
+                        ))}
+                        <span className="ml-1">({m.rating}/5)</span>
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          m.status_tindak_lanjut === "Ditindaklanjuti"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {m.status_tindak_lanjut}
+                      </span>
+                    </div>
+
+                    <p className="text-sm font-medium text-slate-800 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      &ldquo;{m.kritik_saran}&rdquo;
+                    </p>
+
+                    <p className="text-[11px] text-slate-500">
+                      Pengirim: <strong>{m.nama_pengirim}</strong> (
+                      {m.peran_pengirim}) &bull;{" "}
+                      {new Date(m.created_at).toLocaleString("id-ID")}
+                    </p>
+                  </div>
+
+                  <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateStatusMasukanSekolah(
+                          m.id,
+                          m.status_tindak_lanjut === "Baru"
+                            ? "Ditindaklanjuti"
+                            : "Baru"
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                        m.status_tindak_lanjut === "Baru"
+                          ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                          : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        {m.status_tindak_lanjut === "Baru"
+                          ? "Tandai Ditindaklanjuti"
+                          : "Buka Kembali"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteMasukanSekolah(m.id)}
+                      className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition"
+                      title="Hapus Masukan"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       ) : (

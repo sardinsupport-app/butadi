@@ -15,10 +15,13 @@ import {
   KategoriTamuSekolah,
   Kunjungan,
   KunjunganSekolah,
+  MasukanSekolah,
+  PeranPengirimMasukan,
   Sekolah,
   SkmResponse,
   StatusKunjungan,
   StatusKunjunganSekolah,
+  StatusMasukanSekolah,
   StatusPejabat,
 } from "@/types/butadi";
 import {
@@ -81,12 +84,22 @@ interface SubmitSkmInput {
   saran_masukan: string;
 }
 
+export interface CreateMasukanSekolahInput {
+  sekolah_id: string;
+  nama_pengirim: string;
+  peran_pengirim: PeranPengirimMasukan | string;
+  jenis_pelayanan: string;
+  rating: number;
+  kritik_saran: string;
+}
+
 interface ButadiContextValue {
   bidangList: Bidang[];
   kunjunganList: Kunjungan[];
   skmList: SkmResponse[];
   sekolahList: Sekolah[];
   kunjunganSekolahList: KunjunganSekolah[];
+  masukanSekolahList: MasukanSekolah[];
   isLoading: boolean;
   isSupabaseConnected: boolean;
   supabaseSource: "env" | "browser" | "none";
@@ -147,6 +160,14 @@ interface ButadiContextValue {
     sekolah: Omit<Sekolah, "id" | "aktif" | "status_kepsek">
   ) => Promise<{ ok: boolean; message: string; sekolah?: Sekolah }>;
   deleteSekolah: (id: string) => Promise<void>;
+  createMasukanSekolah: (
+    input: CreateMasukanSekolahInput
+  ) => Promise<MasukanSekolah>;
+  updateStatusMasukanSekolah: (
+    id: string,
+    status: StatusMasukanSekolah
+  ) => Promise<MasukanSekolah | null>;
+  deleteMasukanSekolah: (id: string) => Promise<boolean>;
   configureSupabase: (url: string, anonKey: string) => Promise<boolean>;
   seedInitialDataToSupabase: () => Promise<{ ok: boolean; message: string }>;
 }
@@ -158,6 +179,7 @@ const LS_KUNJUNGAN = "butadi_data_kunjungan_v2";
 const LS_SKM = "butadi_data_skm_v2";
 const LS_SEKOLAH = "butadi_data_sekolah_v2";
 const LS_KUNJUNGAN_SEKOLAH = "butadi_data_kunjungan_sekolah_v2";
+const LS_MASUKAN_SEKOLAH = "butadi_data_masukan_sekolah_v1";
 
 const SELFIE_BUCKET = "butadi-foto";
 const LOCAL_CACHE_MAX_ROWS = 200;
@@ -248,6 +270,9 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
   const [kunjunganSekolahList, setKunjunganSekolahList] = useState<
     KunjunganSekolah[]
   >([]);
+  const [masukanSekolahList, setMasukanSekolahList] = useState<
+    MasukanSekolah[]
+  >([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSupabaseConnected, setIsSupabaseConnected] =
     useState<boolean>(false);
@@ -304,7 +329,8 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       k?: Kunjungan[],
       s?: SkmResponse[],
       sek?: Sekolah[],
-      kSek?: KunjunganSekolah[]
+      kSek?: KunjunganSekolah[],
+      mSek?: MasukanSekolah[]
     ) => {
       if (typeof window === "undefined") return;
       try {
@@ -341,6 +367,12 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
             JSON.stringify(compactKSek)
           );
         }
+        if (mSek) {
+          localStorage.setItem(
+            LS_MASUKAN_SEKOLAH,
+            JSON.stringify(mSek.slice(0, LOCAL_CACHE_MAX_ROWS))
+          );
+        }
       } catch {
         // Abaikan jika kuota localStorage browser penuh
       }
@@ -356,6 +388,7 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       const rawS = localStorage.getItem(LS_SKM);
       const rawSek = localStorage.getItem(LS_SEKOLAH);
       const rawKSek = localStorage.getItem(LS_KUNJUNGAN_SEKOLAH);
+      const rawMSek = localStorage.getItem(LS_MASUKAN_SEKOLAH);
 
       const b = rawB ? (JSON.parse(rawB) as Bidang[]) : INITIAL_BIDANG_SEED;
       const k = rawK
@@ -368,15 +401,17 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       const kSek = rawKSek
         ? (JSON.parse(rawKSek) as KunjunganSekolah[])
         : getInitialKunjunganSekolahSeed();
+      const mSek = rawMSek ? (JSON.parse(rawMSek) as MasukanSekolah[]) : [];
 
       setBidangList(b);
       setKunjunganList(k);
       setSkmList(s);
       setSekolahList(sek);
       setKunjunganSekolahList(kSek);
+      setMasukanSekolahList(mSek);
 
       if (!rawB || !rawK || !rawS || !rawSek || !rawKSek) {
-        persistLocal(b, k, s, sek, kSek);
+        persistLocal(b, k, s, sek, kSek, mSek);
       }
     } catch {
       setBidangList(INITIAL_BIDANG_SEED);
@@ -384,6 +419,7 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       setSkmList(getInitialSkmSeed());
       setSekolahList(INITIAL_SEKOLAH_SEED);
       setKunjunganSekolahList(getInitialKunjunganSekolahSeed());
+      setMasukanSekolahList([]);
     }
   }, [persistLocal]);
 
@@ -414,18 +450,30 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
 
         if (!schoolErr && schoolRow) {
           const activeSchool = schoolRow as Sekolah;
-          const resScopedKunjungan = await fetchAllRows<KunjunganSekolah>(
-            (from, to) =>
+          const [resScopedKunjungan, resScopedMasukan] = await Promise.all([
+            fetchAllRows<KunjunganSekolah>((from, to) =>
               supabase
                 .from("kunjungan_sekolah")
                 .select("*")
                 .eq("sekolah_id", activeSchool.id)
                 .order("waktu_masuk", { ascending: false })
                 .range(from, to)
-          );
+            ),
+            fetchAllRows<MasukanSekolah>((from, to) =>
+              supabase
+                .from("masukan_sekolah")
+                .select("*")
+                .eq("sekolah_id", activeSchool.id)
+                .order("created_at", { ascending: false })
+                .range(from, to)
+            ),
+          ]);
 
           const finalScopedVisits = !resScopedKunjungan.error
             ? resScopedKunjungan.data
+            : [];
+          const finalScopedMasukan = !resScopedMasukan.error
+            ? resScopedMasukan.data
             : [];
 
           setSekolahList((prev) => {
@@ -435,7 +483,15 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
               : [...prev, activeSchool];
           });
           setKunjunganSekolahList(finalScopedVisits);
-          persistLocal(undefined, undefined, undefined, [activeSchool], finalScopedVisits);
+          setMasukanSekolahList(finalScopedMasukan);
+          persistLocal(
+            undefined,
+            undefined,
+            undefined,
+            [activeSchool],
+            finalScopedVisits,
+            finalScopedMasukan
+          );
           setIsSupabaseConnected(true);
           setSupabaseError(null);
           return;
@@ -449,6 +505,7 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         resSkm,
         resSekolah,
         resKunjunganSekolah,
+        resMasukanSekolah,
       ] = await Promise.all([
         fetchAllRows<Bidang>((from, to) =>
           supabase
@@ -483,6 +540,13 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
             .from("kunjungan_sekolah")
             .select("*")
             .order("waktu_masuk", { ascending: false })
+            .range(from, to)
+        ),
+        fetchAllRows<MasukanSekolah>((from, to) =>
+          supabase
+            .from("masukan_sekolah")
+            .select("*")
+            .order("created_at", { ascending: false })
             .range(from, to)
         ),
       ]);
@@ -525,18 +589,23 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
       const finalKunjunganSekolah = !resKunjunganSekolah.error
         ? resKunjunganSekolah.data
         : [];
+      const finalMasukanSekolah = !resMasukanSekolah.error
+        ? resMasukanSekolah.data
+        : [];
 
       setBidangList(finalBidang);
       setKunjunganList(finalKunjungan);
       setSkmList(finalSkm);
       setSekolahList(finalSekolah);
       setKunjunganSekolahList(finalKunjunganSekolah);
+      setMasukanSekolahList(finalMasukanSekolah);
       persistLocal(
         finalBidang,
         finalKunjungan,
         finalSkm,
         finalSekolah,
-        finalKunjunganSekolah
+        finalKunjunganSekolah,
+        finalMasukanSekolah
       );
 
       setIsSupabaseConnected(true);
@@ -1713,6 +1782,115 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshData]);
 
+  const createMasukanSekolah = useCallback(
+    async (input: CreateMasukanSekolahInput): Promise<MasukanSekolah> => {
+      const newEntry: MasukanSekolah = {
+        id: generateUUID(),
+        sekolah_id: input.sekolah_id,
+        nama_pengirim: input.nama_pengirim.trim() || "Anonim",
+        peran_pengirim: input.peran_pengirim || "Orang Tua / Wali",
+        jenis_pelayanan: input.jenis_pelayanan,
+        rating: input.rating,
+        kritik_saran: input.kritik_saran.trim(),
+        status_tindak_lanjut: "Baru",
+        created_at: new Date().toISOString(),
+      };
+
+      const supabase = getSupabaseClient();
+      if (supabase && isSupabaseConnected) {
+        const { data, error } = await supabase
+          .from("masukan_sekolah")
+          .insert([newEntry])
+          .select("*")
+          .single();
+        if (!error && data) {
+          const saved = data as MasukanSekolah;
+          setMasukanSekolahList((prev) => {
+            const next = [saved, ...prev];
+            persistLocal(undefined, undefined, undefined, undefined, undefined, next);
+            return next;
+          });
+          broadcastSync(
+            "Kritik / Saran Sekolah Baru",
+            `${saved.jenis_pelayanan} (${saved.rating}/5 Bintang)`,
+            true
+          );
+          return saved;
+        }
+      }
+
+      setMasukanSekolahList((prev) => {
+        const next = [newEntry, ...prev];
+        persistLocal(undefined, undefined, undefined, undefined, undefined, next);
+        return next;
+      });
+      broadcastSync(
+        "Kritik / Saran Sekolah Baru",
+        `${newEntry.jenis_pelayanan} (${newEntry.rating}/5 Bintang)`,
+        true
+      );
+      return newEntry;
+    },
+    [isSupabaseConnected, persistLocal, broadcastSync]
+  );
+
+  const updateStatusMasukanSekolah = useCallback(
+    async (
+      id: string,
+      status: StatusMasukanSekolah
+    ): Promise<MasukanSekolah | null> => {
+      const supabase = getSupabaseClient();
+      if (supabase && isSupabaseConnected) {
+        const { data, error } = await supabase
+          .from("masukan_sekolah")
+          .update({ status_tindak_lanjut: status })
+          .eq("id", id)
+          .select("*")
+          .single();
+        if (!error && data) {
+          const updated = data as MasukanSekolah;
+          setMasukanSekolahList((prev) => {
+            const next = prev.map((m) => (m.id === id ? updated : m));
+            persistLocal(undefined, undefined, undefined, undefined, undefined, next);
+            return next;
+          });
+          return updated;
+        }
+      }
+
+      let updatedLocal: MasukanSekolah | null = null;
+      setMasukanSekolahList((prev) => {
+        const next = prev.map((m) => {
+          if (m.id === id) {
+            updatedLocal = { ...m, status_tindak_lanjut: status };
+            return updatedLocal;
+          }
+          return m;
+        });
+        persistLocal(undefined, undefined, undefined, undefined, undefined, next);
+        return next;
+      });
+      return updatedLocal;
+    },
+    [isSupabaseConnected, persistLocal]
+  );
+
+  const deleteMasukanSekolah = useCallback(
+    async (id: string): Promise<boolean> => {
+      const supabase = getSupabaseClient();
+      if (supabase && isSupabaseConnected) {
+        await supabase.from("masukan_sekolah").delete().eq("id", id);
+      }
+      setMasukanSekolahList((prev) => {
+        const next = prev.filter((m) => m.id !== id);
+        persistLocal(undefined, undefined, undefined, undefined, undefined, next);
+        return next;
+      });
+      return true;
+    },
+    [isSupabaseConnected, persistLocal]
+  );
+
   return (
     <ButadiContext.Provider
       value={{
@@ -1721,6 +1899,7 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         skmList,
         sekolahList,
         kunjunganSekolahList,
+        masukanSekolahList,
         isLoading,
         isSupabaseConnected,
         supabaseSource,
@@ -1747,6 +1926,9 @@ export function ButadiProvider({ children }: { children: React.ReactNode }) {
         saveSekolah,
         registerSekolahMandiri,
         deleteSekolah,
+        createMasukanSekolah,
+        updateStatusMasukanSekolah,
+        deleteMasukanSekolah,
         configureSupabase,
         seedInitialDataToSupabase,
       }}

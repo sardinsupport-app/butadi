@@ -71,6 +71,7 @@ function PortalAdminDashboard({ onLock }: { onLock: () => void }) {
     skmList,
     sekolahList,
     kunjunganSekolahList,
+    masukanSekolahList,
     updateStatusKunjungan,
     deleteKunjungan,
     deleteMultipleKunjungan,
@@ -1263,6 +1264,16 @@ function PortalAdminDashboard({ onLock }: { onLock: () => void }) {
                 const count = kunjunganSekolahList.filter(
                   (k) => k.sekolah_id === s.id
                 ).length;
+                const sMasukan = masukanSekolahList.filter(
+                  (m) => m.sekolah_id === s.id
+                );
+                const sAvgRating =
+                  sMasukan.length > 0
+                    ? (
+                        sMasukan.reduce((acc, m) => acc + m.rating, 0) /
+                        sMasukan.length
+                      ).toFixed(1)
+                    : null;
                 const active = filterSekolahId === s.id;
                 return (
                   <button
@@ -1283,6 +1294,7 @@ function PortalAdminDashboard({ onLock }: { onLock: () => void }) {
                       </p>
                       <p className="text-[10px] text-slate-500">
                         {s.jenjang} &bull; NPSN {s.npsn}
+                        {sAvgRating ? ` • ★ ${sAvgRating} (${sMasukan.length})` : ""}
                       </p>
                     </div>
                     <span className="shrink-0 px-2.5 py-1 rounded-lg bg-[#0F2C59] text-[#F59E0B] font-extrabold text-xs">
