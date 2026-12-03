@@ -64,11 +64,17 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
     skmList,
     sekolahList,
     kunjunganSekolahList,
+    masukanSekolahList,
     updateStatusKunjungan,
     updateStatusPejabat,
   } = useButadi();
 
   const [activeMode, setActiveMode] = useState<"dinas" | "sekolah">("dinas");
+  const [sekolahSubTab, setSekolahSubTab] = useState<"history" | "masukan">(
+    "history"
+  );
+  const [filterRatingMasukan, setFilterRatingMasukan] =
+    useState<string>("ALL");
   const [filterJenjangSekolah, setFilterJenjangSekolah] =
     useState<string>("ALL");
   const [filterKecamatanSekolah, setFilterKecamatanSekolah] =
@@ -220,6 +226,63 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
       count: rated.length,
     };
   }, [kunjunganSekolahList]);
+
+  const avgMasukanSekolah = useMemo(() => {
+    if (masukanSekolahList.length === 0) return { avg: 0, count: 0 };
+    const sum = masukanSekolahList.reduce((acc, m) => acc + m.rating, 0);
+    return {
+      avg: Number((sum / masukanSekolahList.length).toFixed(2)),
+      count: masukanSekolahList.length,
+    };
+  }, [masukanSekolahList]);
+
+  const filteredMasukanSekolah = useMemo(() => {
+    return masukanSekolahList.filter((m) => {
+      const sek = sekolahMap.get(m.sekolah_id);
+      if (
+        filterJenjangSekolah !== "ALL" &&
+        sek?.jenjang !== filterJenjangSekolah
+      )
+        return false;
+      if (
+        filterKecamatanSekolah !== "ALL" &&
+        sek?.kecamatan !== filterKecamatanSekolah
+      )
+        return false;
+      if (selectedSekolahId !== "ALL" && m.sekolah_id !== selectedSekolahId)
+        return false;
+      if (
+        filterRatingMasukan !== "ALL" &&
+        String(m.rating) !== filterRatingMasukan
+      )
+        return false;
+      if (searchSekolahVisit.trim()) {
+        const q = searchSekolahVisit.toLowerCase();
+        const matchTeks = m.kritik_saran.toLowerCase().includes(q);
+        const matchJenis = m.jenis_pelayanan.toLowerCase().includes(q);
+        const matchPengirim = m.nama_pengirim.toLowerCase().includes(q);
+        const matchSek = sek?.nama_sekolah.toLowerCase().includes(q) || false;
+        const matchNpsn = sek?.npsn.toLowerCase().includes(q) || false;
+        if (
+          !matchTeks &&
+          !matchJenis &&
+          !matchPengirim &&
+          !matchSek &&
+          !matchNpsn
+        )
+          return false;
+      }
+      return true;
+    });
+  }, [
+    masukanSekolahList,
+    sekolahMap,
+    filterJenjangSekolah,
+    filterKecamatanSekolah,
+    selectedSekolahId,
+    filterRatingMasukan,
+    searchSekolahVisit,
+  ]);
 
   const filteredKunjunganSekolah = useMemo(() => {
     return kunjunganSekolahList.filter((k) => {
@@ -895,18 +958,23 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
             <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex items-start justify-between">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Kepuasan Layanan Sekolah
+                  Rating &amp; Kritik/Saran Sekolah
                 </p>
                 <div className="flex items-baseline gap-1.5 mt-1">
                   <p className="text-3xl font-extrabold text-teal-600">
-                    {avgSchoolRating.count > 0 ? avgSchoolRating.avg : "-"}
+                    {avgMasukanSekolah.count > 0
+                      ? avgMasukanSekolah.avg
+                      : avgSchoolRating.count > 0
+                      ? avgSchoolRating.avg
+                      : "-"}
                   </p>
                   <span className="text-xs font-bold text-slate-500">
-                    / 4.00
+                    {avgMasukanSekolah.count > 0 ? "/ 5.00" : "/ 4.00"}
                   </span>
                 </div>
                 <p className="text-xs text-teal-700 font-bold mt-2">
-                  {avgSchoolRating.count} Penilaian Tamu Sekolah
+                  {masukanSekolahList.length} Kritik/Saran &bull;{" "}
+                  {avgSchoolRating.count} Rating Tiket
                 </p>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -987,6 +1055,16 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                   const total = kunjunganSekolahList.filter(
                     (k) => k.sekolah_id === s.id
                   ).length;
+                  const sMasukan = masukanSekolahList.filter(
+                    (m) => m.sekolah_id === s.id
+                  );
+                  const sRating =
+                    sMasukan.length > 0
+                      ? (
+                          sMasukan.reduce((acc, m) => acc + m.rating, 0) /
+                          sMasukan.length
+                        ).toFixed(1)
+                      : null;
                   const active = selectedSekolahId === s.id;
                   return (
                     <button
@@ -1009,6 +1087,14 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                           {s.jenjang} &bull; NPSN {s.npsn} &bull; Kepsek:{" "}
                           {s.kepala_sekolah} ({s.status_kepsek})
                         </p>
+                        {sMasukan.length > 0 && (
+                          <p className="text-[11px] font-bold text-amber-700 mt-0.5 flex items-center gap-1">
+                            <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
+                            <span>
+                              {sRating}/5.0 &bull; {sMasukan.length} Kritik/Saran
+                            </span>
+                          </p>
+                        )}
                       </div>
                       <span className="shrink-0 px-2.5 py-1 rounded-xl bg-[#0F2C59] text-[#F59E0B] font-extrabold text-xs">
                         {total} Tamu
@@ -1022,24 +1108,52 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
 
           {/* Tabel & Filter Riwayat Kunjungan Masing-Masing Sekolah (Read-Only Kepala Dinas) */}
           <div className="bg-white rounded-3xl shadow-md border-2 border-[#0F2C59] overflow-hidden">
-            <div className="bg-[#0F2C59] text-white px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-[#F59E0B]">
+            <div className="bg-[#0F2C59] text-white px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b-2 border-[#F59E0B]">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-[#F59E0B]" />
                 <div>
                   <h2 className="font-extrabold text-base">
-                    History Kunjungan Tamu Sekolah{" "}
+                    Monitoring Sekolah{" "}
                     {selectedSekolahId !== "ALL"
                       ? `— ${sekolahMap.get(selectedSekolahId)?.nama_sekolah}`
                       : "(Seluruh Sekolah se-Kota Kendari)"}
                   </h2>
                   <p className="text-xs text-blue-200">
-                    Pemantauan eksekutif real-time (Read-Only). Pengelolaan data
-                    dilakukan oleh masing-masing Admin Sekolah.
+                    Pantau riwayat kunjungan tamu serta kritik, saran &amp;
+                    rating pelayanan di tiap satuan pendidikan
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSekolahSubTab("history")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 ${
+                    sekolahSubTab === "history"
+                      ? "bg-[#F59E0B] text-[#0F2C59] shadow"
+                      : "bg-white/10 text-blue-100 hover:bg-white/20"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>
+                    History Kunjungan ({filteredKunjunganSekolah.length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSekolahSubTab("masukan")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 ${
+                    sekolahSubTab === "masukan"
+                      ? "bg-[#F59E0B] text-[#0F2C59] shadow"
+                      : "bg-white/10 text-blue-100 hover:bg-white/20"
+                  }`}
+                >
+                  <MessageSquareQuote className="w-3.5 h-3.5" />
+                  <span>
+                    Kritik, Saran &amp; Rating ({filteredMasukanSekolah.length})
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -1055,7 +1169,7 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                       }
                     )
                   }
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>PDF</span>
@@ -1071,7 +1185,7 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                         : undefined
                     )
                   }
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
                   <span>Excel</span>
@@ -1129,16 +1243,93 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                 ))}
               </select>
 
-              <input
-                type="date"
-                value={filterDateSekolah}
-                onChange={(e) => setFilterDateSekolah(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none"
-              />
+              {sekolahSubTab === "history" ? (
+                <input
+                  type="date"
+                  value={filterDateSekolah}
+                  onChange={(e) => setFilterDateSekolah(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none"
+                />
+              ) : (
+                <select
+                  value={filterRatingMasukan}
+                  onChange={(e) => setFilterRatingMasukan(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none"
+                >
+                  <option value="ALL">Semua Rating Bintang</option>
+                  <option value="5">5 Bintang (Sangat Prima)</option>
+                  <option value="4">4 Bintang (Baik / Puas)</option>
+                  <option value="3">3 Bintang (Cukup Baik)</option>
+                  <option value="2">2 Bintang (Kurang Puas)</option>
+                  <option value="1">1 Bintang (Sangat Kurang)</option>
+                </select>
+              )}
             </div>
 
-            {/* Daftar History Kunjungan Sekolah */}
-            <div className="divide-y divide-slate-100">
+            {/* Daftar History Kunjungan Sekolah atau Daftar Kritik/Saran/Rating Sekolah */}
+            {sekolahSubTab === "masukan" ? (
+              <div className="divide-y divide-slate-100">
+                {filteredMasukanSekolah.length === 0 ? (
+                  <div className="p-10 text-center text-slate-400 text-sm">
+                    Belum ada kritik, saran, atau rating pelayanan pada filter
+                    sekolah yang dipilih.
+                  </div>
+                ) : (
+                  filteredMasukanSekolah.map((m) => {
+                    const sek = sekolahMap.get(m.sekolah_id);
+                    return (
+                      <div
+                        key={m.id}
+                        className="p-5 hover:bg-slate-50 transition flex flex-col lg:flex-row lg:items-start justify-between gap-4"
+                      >
+                        <div className="space-y-1.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-[#0F2C59] text-[#F59E0B] font-extrabold text-xs">
+                              {sek?.nama_sekolah} (NPSN: {sek?.npsn})
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-[#1E40AF] text-[11px] font-bold">
+                              {m.jenis_pelayanan}
+                            </span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                m.status_tindak_lanjut === "Ditindaklanjuti"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-rose-100 text-rose-700"
+                              }`}
+                            >
+                              {m.status_tindak_lanjut}
+                            </span>
+                          </div>
+
+                          <p className="text-sm font-medium text-slate-800 bg-slate-100 px-3.5 py-2.5 rounded-xl border border-slate-200">
+                            &ldquo;{m.kritik_saran}&rdquo;
+                          </p>
+
+                          <p className="text-xs text-slate-500">
+                            Pengirim: <strong>{m.nama_pengirim}</strong> (
+                            {m.peran_pengirim}) &bull;{" "}
+                            {new Date(m.created_at).toLocaleString("id-ID")}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-2xl flex items-center gap-1.5 text-amber-800 font-extrabold text-xs">
+                          <div className="flex items-center gap-0.5">
+                            {Array.from({ length: m.rating }).map((_, idx) => (
+                              <Star
+                                key={idx}
+                                className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]"
+                              />
+                            ))}
+                          </div>
+                          <span>({m.rating} / 5)</span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
               {filteredKunjunganSekolah.length === 0 ? (
                 <div className="p-10 text-center text-slate-400 text-sm">
                   Belum ada riwayat kunjungan tamu pada filter sekolah yang
@@ -1230,7 +1421,8 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                   );
                 })
               )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}
