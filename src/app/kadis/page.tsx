@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -25,6 +25,7 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  KeyRound,
   Lock,
   MessageSquareQuote,
   School,
@@ -57,7 +58,17 @@ const CHART_COLORS = [
   "#EC4899",
 ];
 
-function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
+const KADIS_PASSCODE_STORAGE_KEY = "butadi_kadis_custom_passcode_v1";
+const DEFAULT_KADIS_PASSCODE = "aksesdinas1010";
+const MASTER_KADIS_PASSCODE = "akseskadis2027";
+
+function PortalKadisDashboard({
+  onLock,
+  onPasscodeChanged,
+}: {
+  onLock: () => void;
+  onPasscodeChanged: (nextPass: string) => void;
+}) {
   const {
     bidangList,
     kunjunganList,
@@ -89,6 +100,13 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
     "11111111-1111-4111-8111-111111111102"
   );
   const [catatanKadis, setCatatanKadis] = useState<string>("");
+
+  // Modal Ubah Password Kadis
+  const [showChangePassModal, setShowChangePassModal] = useState<boolean>(false);
+  const [newKadisPass, setNewKadisPass] = useState<string>("");
+  const [confirmKadisPass, setConfirmKadisPass] = useState<string>("");
+  const [passError, setPassError] = useState<string | null>(null);
+  const [passSavedMsg, setPassSavedMsg] = useState<string | null>(null);
 
   const today = new Date().toISOString().split("T")[0];
   const currentMonth = today.slice(0, 7);
@@ -409,6 +427,21 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
                     );
                   }
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChangePassModal(true);
+                    setNewKadisPass("");
+                    setConfirmKadisPass("");
+                    setPassError(null);
+                    setPassSavedMsg(null);
+                  }}
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-amber-200 text-xs font-bold border border-amber-300/40 transition ml-1"
+                  title="Ubah Password Portal Kepala Dinas"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <span>Ubah Password</span>
+                </button>
                 <button
                   type="button"
                   onClick={onLock}
@@ -1508,15 +1541,136 @@ function PortalKadisDashboard({ onLock }: { onLock: () => void }) {
           </div>
         </div>
       )}
+      {/* Modal Ubah Password Portal Kepala Dinas */}
+      {showChangePassModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border-2 border-[#0F2C59]">
+            <div className="bg-[#0F2C59] text-white px-6 py-4 flex items-center justify-between border-b-2 border-[#F59E0B]">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#F59E0B]" />
+                <h3 className="font-extrabold text-sm">
+                  Ubah Password Portal Kepala Dinas
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowChangePassModal(false)}
+                className="p-1 rounded-lg hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPassError(null);
+                setPassSavedMsg(null);
+                const trimmed = newKadisPass.trim();
+                if (trimmed.length < 6) {
+                  setPassError("Password baru minimal 6 karakter.");
+                  return;
+                }
+                if (trimmed !== confirmKadisPass.trim()) {
+                  setPassError("Konfirmasi password tidak cocok.");
+                  return;
+                }
+                if (typeof window !== "undefined") {
+                  localStorage.setItem(KADIS_PASSCODE_STORAGE_KEY, trimmed);
+                }
+                onPasscodeChanged(trimmed);
+                setPassSavedMsg(
+                  "Password Portal Kepala Dinas berhasil diperbarui!"
+                );
+                setTimeout(() => {
+                  setShowChangePassModal(false);
+                }, 1200);
+              }}
+              className="p-6 space-y-4"
+            >
+              {passError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {passError}
+                </div>
+              )}
+              {passSavedMsg && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                  {passSavedMsg}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Password Baru (Min. 6 Karakter)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newKadisPass}
+                  onChange={(e) => setNewKadisPass(e.target.value)}
+                  placeholder="Masukkan password baru..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:ring-2 focus:ring-[#1E40AF] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Konfirmasi Password Baru
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmKadisPass}
+                  onChange={(e) => setConfirmKadisPass(e.target.value)}
+                  placeholder="Ketik ulang password baru..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:ring-2 focus:ring-[#1E40AF] outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowChangePassModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0F2C59] hover:bg-[#1E40AF] text-white text-xs font-extrabold shadow"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-[#F59E0B]" />
+                  <span>Simpan Password</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function PortalKadisPage() {
+  const [kadisPasscode, setKadisPasscode] = useState<string>(
+    DEFAULT_KADIS_PASSCODE
+  );
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem(KADIS_PASSCODE_STORAGE_KEY);
+      if (saved && saved.trim()) {
+        setKadisPasscode(saved.trim());
+      }
+    }
+  }, []);
+
   return (
     <PasscodeGate
       storageKey="butadi_auth_kadis"
-      expectedPasscode="aksesdinas1010"
+      expectedPasscode={kadisPasscode}
+      masterPasscode={MASTER_KADIS_PASSCODE}
       portalBadge="Otorisasi Eksekutif Pimpinan"
       portalTitle="Portal Kepala Dinas Dikbud Kendari"
       portalSubtitle="Halaman khusus Kepala Dinas & Sekretaris Dinas untuk persetujuan langsung (VIP Approval), disposisi, dan pantauan IKM."
@@ -1526,7 +1680,12 @@ export default function PortalKadisPage() {
         }
       }}
     >
-      {(onLock) => <PortalKadisDashboard onLock={onLock} />}
+      {(onLock) => (
+        <PortalKadisDashboard
+          onLock={onLock}
+          onPasscodeChanged={(nextPass) => setKadisPasscode(nextPass)}
+        />
+      )}
     </PasscodeGate>
   );
 }

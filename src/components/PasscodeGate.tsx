@@ -16,6 +16,7 @@ import { KendariLogo } from "@/components/Navbar";
 interface PasscodeGateProps {
   storageKey: string;
   expectedPasscode: string;
+  masterPasscode?: string;
   portalBadge: string;
   portalTitle: string;
   portalSubtitle: string;
@@ -28,6 +29,7 @@ interface PasscodeGateProps {
 export function PasscodeGate({
   storageKey,
   expectedPasscode,
+  masterPasscode,
   portalBadge,
   portalTitle,
   portalSubtitle,
@@ -54,7 +56,11 @@ export function PasscodeGate({
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (passcodeInput.trim() === expectedPasscode) {
+    const entered = passcodeInput.trim();
+    if (
+      entered === expectedPasscode ||
+      (masterPasscode && entered === masterPasscode)
+    ) {
       if (typeof window !== "undefined") {
         sessionStorage.setItem(storageKey, "unlocked");
       }
